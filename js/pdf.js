@@ -105,6 +105,16 @@ function drawCard(doc, patient, image, x, y) {
     cy += LINE;
   }
 
+  // Billing arrangement, in bold — it decides how the claim is raised, so it
+  // should not be something staff have to hunt for in the notes.
+  const flags = billingFlags(patient);
+  if (flags.length) {
+    doc.setFont('helvetica', 'bold');
+    doc.text(truncate(doc, flags.join('  ·  '), innerW), x + PAD, cy + 2.6);
+    doc.setFont('helvetica', 'normal');
+    cy += LINE;
+  }
+
   const items = (patient.items || []).filter((it) => it.code || it.units);
   if (items.length) {
     cy += 0.8;
@@ -165,6 +175,16 @@ function truncate(doc, text, maxWidth) {
   let t = text;
   while (t.length > 1 && doc.getTextWidth(`${t}…`) > maxWidth) t = t.slice(0, -1);
   return `${t}…`;
+}
+
+// Shared by the PDF card and the patient list so the two never disagree.
+export function billingFlags(patient) {
+  const b = patient.billing || {};
+  const out = [];
+  if (b.ifc) out.push('As per IFC');
+  if (b.fullFee) out.push('Full Fee');
+  if (b.noGap) out.push('No Gap');
+  return out;
 }
 
 export function durationMinutes(start, stop) {

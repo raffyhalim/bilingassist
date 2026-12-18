@@ -197,6 +197,32 @@ input[type="checkbox"] {
   color: var(--on-surface-variant);
 }
 
+.billing-flags { margin-top: 14px; }
+.flag-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.flag {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  background: var(--surface-container);
+  border: 1px solid var(--outline);
+  border-radius: 999px;
+  padding: 8px 14px 8px 10px;
+  font-size: 14px;
+  cursor: pointer;
+  flex: 0 0 auto;
+}
+.flag input { width: 20px; height: 20px; flex: 0 0 auto; }
+.flag:has(input:checked) {
+  background: var(--primary-container);
+  border-color: var(--primary);
+  font-weight: 600;
+  color: var(--on-primary-container);
+}
+
 /* ---------- code rows ---------- */
 
 .codes-section { margin-top: 16px; }

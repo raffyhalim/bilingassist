@@ -3,7 +3,9 @@ import { openCamera } from './camera.js';
 import { openEditor } from './editor.js';
 import { processSticker } from './image.js';
 import { recognizeSticker, recognizeName } from './ocr.js';
-import { buildPdf, durationMinutes, fmtDate, fmtDateRange } from './pdf.js';
+import {
+  buildPdf, durationMinutes, fmtDate, fmtDateRange, billingFlags,
+} from './pdf.js';
 import {
   parseCatalogue, saveCatalogue, searchCodes, rememberUsage, catalogueSummary, exportCsv,
 } from './codes.js';
@@ -240,13 +242,88 @@ function showNameChoices(candidates) {
 }
 
 // ---------- form fields ----------
+// ---------- time defaults ----------
+// A manual start edit pushes stop to start + 1 min, so the pair is never left
+// half-filled. Auto-fill from the previous patient must NOT do that: there the
+// stop time is genuinely unknown and should stay empty for the warning to show.
+function cascadeStop() {
+  const start = $('startInput').value;
+  if (!start) return;
+  const stop = $('stopInput').value;
+  // Leave a real stop time alone — correcting a typo in start should not wipe
+  // an end time already recorded. Only fill a blank or an impossible one.
+  if (stop && minutesOf(stop) > minutesOf(start)) return;
+  $('stopInput').value = addMinutes(start, 1);
+}
+
+const minutesOf = (hhmm) => {
+  const [h, m] = hhmm.split(':').map(Number);
+  return Number.isFinite(h) && Number.isFinite(m) ? h * 60 + m : NaN;
+};
+
+function addMinutes(hhmm, delta) {
+  const total = (minutesOf(hhmm) + delta + 1440) % 1440;
+  return `${String(Math.floor(total / 60)).padStart(2, '0')}:${String(total % 60).padStart(2, '0')}`;
+}
+
+const nowHHMM = () => {
+  const d = new Date();
+  return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+};
+
+// Only a real interaction with the control fires 'change'; setting .value from
+// code does not. So this covers the picker without catching auto-fill or the
+// load of a saved patient.
+$('startInput').addEventListener('change', cascadeStop);
+
 document.querySelectorAll('.now-btn').forEach((btn) => {
   btn.addEventListener('click', () => {
-    const now = new Date();
-    $(btn.dataset.target).value =
-      `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
+    $(btn.dataset.target).value = nowHHMM();
+    // Tapping Now is a manual selection, and setting .value fires no event.
+    if (btn.dataset.target === 'startInput') cascadeStop();
   });
 });
+
+const SESSION_GAP_MINUTES = 4 * 60;
+
+// When the app opens, carry on from the last patient rather than making the
+// user retype the date and time. Within four hours of the last case we are
+// still on the same list, so continue from where it finished; after that it is
+// a new day's work and today/now is the better guess.
+async function applyTimeDefaults() {
+  $('dateInput').value = todayIso();
+  const last = await lastPatient();
+
+  // No history, or the last case finished long enough ago that this is a new
+  // list rather than a continuation.
+  const finished = last ? endMoment(last) : null;
+  if (!last || !finished || Date.now() - finished > SESSION_GAP_MINUTES * 60000) {
+    $('startInput').value = nowHHMM();
+    return;
+  }
+  $('dateInput').value = last.date || todayIso();
+  if (last.stopTime) $('startInput').value = addMinutes(last.stopTime, 1);
+}
+
+async function lastPatient() {
+  const all = await db.getAllPatients();
+  if (!all.length) return null;
+  return all.sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0)).pop();
+}
+
+// When the previous case actually ended, as a timestamp. Falls back through
+// start time then the record's own creation time, so a patient saved without
+// times still anchors the four-hour window somewhere sensible.
+function endMoment(p) {
+  const time = p.stopTime || p.startTime;
+  if (p.date && time) {
+    const [y, mo, d] = p.date.split('-').map(Number);
+    const [h, mi] = time.split(':').map(Number);
+    const t = new Date(y, mo - 1, d, h, mi).getTime();
+    if (!Number.isNaN(t)) return t;
+  }
+  return p.updatedAt || p.createdAt || null;
+}
 
 function todayIso() {
   const d = new Date();
@@ -533,6 +610,11 @@ $('patientForm').addEventListener('submit', async (e) => {
     emergency: $('emergencyInput').checked,
     age: $('ageInput').value,
     items: readCodeRows(),
+    billing: {
+      ifc: $('flagIfc').checked,
+      fullFee: $('flagFullFee').checked,
+      noGap: $('flagNoGap').checked,
+    },
     notes: $('notesInput').value.trim(),
     sticker: stickerBlob,
     createdAt: existing ? existing.createdAt : Date.now(),
@@ -548,6 +630,7 @@ $('patientForm').addEventListener('submit', async (e) => {
 
   const wasEditing = Boolean(editingId);
   resetForm();
+  if (!wasEditing) applyTimeDefaults().catch(() => {});
   toast(wasEditing ? 'Patient updated' : 'Patient saved');
   if (wasEditing) showTab('tab-list');
 });
@@ -602,6 +685,10 @@ async function editPatient(id) {
   $('emergencyInput').checked = Boolean(p.emergency);
   $('ageInput').value = p.age || '';
   $('notesInput').value = p.notes || '';
+  const flags = p.billing || {};
+  $('flagIfc').checked = Boolean(flags.ifc);
+  $('flagFullFee').checked = Boolean(flags.fullFee);
+  $('flagNoGap').checked = Boolean(flags.noGap);
   $('codeRows').innerHTML = '';
   (p.items && p.items.length ? p.items : [{ code: '', units: '' }])
     .forEach((it) => addCodeRow(it.code, it.units));
@@ -724,6 +811,7 @@ function patientSummary(p) {
   else if (p.emergency) parts.push('E');
   const n = (p.items || []).filter((it) => it.code).length;
   if (n) parts.push(`${n} code${n === 1 ? '' : 's'}`);
+  parts.push(...billingFlags(p));
   if (p.notes) parts.push('notes');
   return parts.join(' · ') || 'No details yet';
 }
@@ -946,6 +1034,7 @@ $('emailSave').addEventListener('click', async () => {
 
 // ---------- init ----------
 resetForm();
+applyTimeDefaults().catch(() => {});
 loadEmailSettings().catch(() => {});
 // The single-file build has nothing to precache and file:// cannot host a
 // service worker, so only register when running as the hosted multi-file app.
