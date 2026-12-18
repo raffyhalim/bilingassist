@@ -1,0 +1,305 @@
+<!DOCTYPE html>
+<html lang="en-AU">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>BilingAssist</title>
+  <meta name="description" content="Local-only anaesthesia billing capture — patient stickers, times, ASA and MBS codes, exported as PDF.">
+  <meta name="theme-color" content="#f3edf7">
+  <link rel="manifest" href="./manifest.webmanifest">
+  <link rel="icon" href="./icons/icon-192.png">
+  <link rel="apple-touch-icon" href="./icons/icon-192.png">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <meta name="apple-mobile-web-app-title" content="BilingAssist">
+  <link rel="stylesheet" href="./css/app.css">
+</head>
+<body>
+
+  <main id="main">
+
+    <!-- ============ TAB 1: Add / edit patient ============ -->
+    <section id="tab-add" class="tab">
+      <div id="editBanner" class="edit-banner" hidden>
+        <span id="editBannerText">Editing patient</span>
+        <button id="editCancelBtn" class="text-btn" type="button">Cancel</button>
+      </div>
+
+      <form id="patientForm" autocomplete="off">
+
+        <div class="capture-row">
+          <div class="sticker-col">
+            <button type="button" id="stickerBox" class="sticker-box" aria-label="Add patient sticker">
+              <img id="stickerPreview" alt="" hidden>
+              <span id="stickerPlaceholder" class="sticker-placeholder">
+                <svg viewBox="0 0 24 24" width="28" height="28" aria-hidden="true"><path fill="currentColor" d="M12 15.2a3.2 3.2 0 1 0 0-6.4 3.2 3.2 0 0 0 0 6.4zM9 3 7.2 5H4a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-3.2L15 3H9zm3 15a5 5 0 1 1 0-10 5 5 0 0 1 0 10z"/></svg>
+                Tap to capture sticker
+              </span>
+            </button>
+            <button type="button" id="retakeBtn" class="retake-btn" hidden>
+              <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path fill="currentColor" d="M12 5V1L7 6l5 5V7a6 6 0 1 1-6 6H4a8 8 0 1 0 8-8z"/></svg>
+              Retake
+            </button>
+          </div>
+          <!-- Two short fields here, not three: the sticker image is wide and
+               flat, so a third stacked field would stretch this row past the
+               picture and leave a gap under it. -->
+          <div class="capture-side">
+            <label class="field">
+              <span class="field-label">Date</span>
+              <input type="date" id="dateInput" required>
+            </label>
+            <label class="field">
+              <span class="field-label">UR number</span>
+              <input type="text" id="urInput" placeholder="Optional">
+            </label>
+          </div>
+        </div>
+
+        <div class="grid-2">
+          <label class="field">
+            <span class="field-label">Start time</span>
+            <span class="time-wrap">
+              <input type="time" id="startInput">
+              <button type="button" class="now-btn" data-target="startInput">Now</button>
+            </span>
+          </label>
+          <label class="field">
+            <span class="field-label">Stop time</span>
+            <span class="time-wrap">
+              <input type="time" id="stopInput">
+              <button type="button" class="now-btn" data-target="stopInput">Now</button>
+            </span>
+          </label>
+        </div>
+
+        <p id="ocrStatus" class="ocr-status" hidden></p>
+        <input type="file" id="stickerFile" accept="image/*" capture="environment" hidden>
+
+        <label class="field">
+          <span class="field-label">Patient name</span>
+          <input type="text" id="nameInput" placeholder="Tap “Pick name” to read it off the sticker">
+        </label>
+        <div class="name-tools">
+          <button type="button" id="pickNameBtn" class="tonal-btn" disabled>
+            <svg viewBox="0 0 24 24" width="17" height="17" aria-hidden="true"><path fill="currentColor" d="M3 5h4V3H3a2 2 0 0 0-2 2v4h2V5zm0 14v-4H1v4a2 2 0 0 0 2 2h4v-2H3zM21 3h-4v2h4v4h2V5a2 2 0 0 0-2-2zm0 16h-4v2h4a2 2 0 0 0 2-2v-4h-2v4zM6 8h12v8H6V8z"/></svg>
+            Pick name
+          </button>
+          <button type="button" id="clearNameBtn" class="text-btn">Clear</button>
+        </div>
+        <!-- Other lines the OCR read, offered when it picked the wrong one -->
+        <div id="nameChoices" class="name-choices" hidden></div>
+
+        <div class="grid-3">
+          <label class="field">
+            <span class="field-label">ASA</span>
+            <select id="asaInput">
+              <option value="">—</option>
+              <option>1</option><option>2</option><option>3</option>
+              <option>4</option><option>5</option><option>6</option>
+            </select>
+          </label>
+          <label class="field field-check">
+            <span class="field-label">Emergency</span>
+            <span class="check-wrap"><input type="checkbox" id="emergencyInput"><span class="check-tag">E</span></span>
+          </label>
+          <label class="field">
+            <span class="field-label">Age</span>
+            <input type="number" id="ageInput" min="0" max="130" inputmode="numeric" placeholder="yrs">
+          </label>
+        </div>
+
+        <div class="codes-section">
+          <span class="field-label">MBS / RVG codes</span>
+          <div id="codeRows"></div>
+          <button type="button" id="addRowBtn" class="tonal-btn">
+            <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path fill="currentColor" d="M11 5h2v6h6v2h-6v6h-2v-6H5v-2h6V5z"/></svg>
+            Add row
+          </button>
+        </div>
+
+        <label class="field">
+          <span class="field-label">Notes</span>
+          <textarea id="notesInput" rows="3" placeholder="Anything your staff should know"></textarea>
+        </label>
+
+        <div class="form-actions">
+          <button type="button" id="deleteBtn" class="danger-btn" hidden>Delete</button>
+          <button type="submit" id="saveBtn" class="filled-btn">Save patient</button>
+        </div>
+      </form>
+    </section>
+
+    <!-- ============ TAB 2: Patient list ============ -->
+    <section id="tab-list" class="tab" hidden>
+      <div id="patientGroups"></div>
+      <p id="listEmpty" class="empty-state" hidden>No patients yet.<br>Add your first patient from the first tab.</p>
+      <div class="export-bar">
+        <button id="deleteSelectedBtn" class="danger-btn" hidden>Delete</button>
+        <button id="exportBtn" class="outlined-btn" disabled>Export</button>
+      </div>
+    </section>
+
+    <!-- ============ TAB 3: Exported PDFs ============ -->
+    <section id="tab-exported" class="tab" hidden>
+      <div id="exportList"></div>
+      <p id="exportEmpty" class="empty-state" hidden>No exports yet.<br>Select patients on the list tab and tap Export.</p>
+
+      <details id="emailSettings" class="email-settings">
+        <summary>Email settings</summary>
+        <label class="field">
+          <span class="field-label">Send to</span>
+          <input type="email" id="emailTo" inputmode="email" autocomplete="off">
+        </label>
+        <label class="field">
+          <span class="field-label">Subject ends with</span>
+          <input type="text" id="emailSuffix">
+        </label>
+        <label class="field">
+          <span class="field-label">Message</span>
+          <textarea id="emailBody" rows="3"></textarea>
+        </label>
+        <p class="email-note">
+          Subject becomes the billing dates plus that ending, e.g.
+          <em id="subjectPreview">9-12th Sep 2026 billing sheet</em>.
+          Your phone's mail app supplies the recipient field, so the address is
+          copied to the clipboard when you tap Email — paste it into “To”.
+        </p>
+        <button type="button" id="emailSave" class="tonal-btn">Save</button>
+      </details>
+    </section>
+
+  </main>
+
+  <nav class="bottom-nav" aria-label="Main">
+    <button class="nav-btn active" data-tab="tab-add">
+      <span class="nav-icon"><svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path fill="currentColor" d="M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zm1 11h4v-2h-4V7h-2v4H7v2h4v4h2v-4z"/></svg></span>
+      <span class="nav-label">Add Patient</span>
+    </button>
+    <button class="nav-btn" data-tab="tab-list">
+      <span class="nav-icon"><svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path fill="currentColor" d="M4 6h2v2H4V6zm4 0h12v2H8V6zm-4 5h2v2H4v-2zm4 0h12v2H8v-2zm-4 5h2v2H4v-2zm4 0h12v2H8v-2z"/></svg></span>
+      <span class="nav-label">Patient List</span>
+    </button>
+    <button class="nav-btn" data-tab="tab-exported">
+      <span class="nav-icon"><svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path fill="currentColor" d="M6 2a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8l-6-6H6zm7 1.5L18.5 9H13V3.5zM8 13h8v2H8v-2zm0 4h8v2H8v-2z"/></svg></span>
+      <span class="nav-label">Exported</span>
+    </button>
+  </nav>
+
+  <!-- Camera capture modal -->
+  <div id="cameraModal" class="camera-modal" hidden>
+    <video id="cameraVideo" autoplay playsinline muted></video>
+    <div class="camera-guide" id="cameraGuide"><span>Align sticker inside the frame</span></div>
+    <div class="camera-controls">
+      <button type="button" id="cameraCancel" class="camera-cancel">Cancel</button>
+      <button type="button" id="cameraCapture" class="camera-shutter" aria-label="Capture"></button>
+      <span class="camera-spacer"></span>
+    </div>
+  </div>
+
+  <!-- Send panel: everything the email needs, ready to copy -->
+  <div id="sendModal" class="send-modal" hidden>
+    <div class="send-sheet">
+      <div class="send-head">
+        <strong>Send billing sheet</strong>
+        <button type="button" id="sendClose" class="text-btn">Close</button>
+      </div>
+
+      <div class="send-rows">
+        <div class="send-row">
+          <span class="send-label">To</span>
+          <span class="send-value" id="sendTo"></span>
+          <button type="button" class="copy-btn" data-copy="sendTo">Copy</button>
+        </div>
+        <div class="send-row">
+          <span class="send-label">Subject</span>
+          <span class="send-value" id="sendSubject"></span>
+          <button type="button" class="copy-btn" data-copy="sendSubject">Copy</button>
+        </div>
+        <div class="send-row">
+          <span class="send-label">Message</span>
+          <span class="send-value" id="sendBody"></span>
+          <button type="button" class="copy-btn" data-copy="sendBody">Copy</button>
+        </div>
+      </div>
+
+      <div class="send-actions">
+        <button type="button" id="sendShare" class="filled-btn">Attach PDF &amp; choose mail app</button>
+        <button type="button" id="sendDraft" class="tonal-btn">Open email draft</button>
+        <button type="button" id="sendDownload" class="tonal-btn">Download PDF</button>
+      </div>
+
+      <p class="send-note" id="sendNote"></p>
+    </div>
+  </div>
+
+  <!-- MBS code search / catalogue import -->
+  <div id="codesModal" class="codes-modal" hidden>
+    <div class="codes-head">
+      <button type="button" id="codesClose" class="text-btn">Close</button>
+      <strong id="codesTitle">MBS codes</strong>
+      <button type="button" id="codesManageBtn" class="text-btn">Manage</button>
+    </div>
+
+    <div id="codesSearchView">
+      <input type="search" id="codesQuery" class="codes-query" placeholder="Item number or description" autocomplete="off">
+      <div id="codesResults" class="codes-results"></div>
+      <p id="codesEmpty" class="codes-empty" hidden></p>
+    </div>
+
+    <div id="codesManageView" hidden>
+      <p id="codesSummary" class="codes-summary"></p>
+      <p class="codes-note">
+        Import the current MBS XML from
+        <span class="codes-url">mbsonline.gov.au → Downloads</span>,
+        or a CSV of your own with columns <em>item, units, description</em>.
+        Only consultation and anaesthesia items are kept. Nothing is sent
+        anywhere — the file is read on this device.
+      </p>
+      <div class="codes-actions">
+        <label class="tonal-btn" for="codesFile">Choose file</label>
+        <input type="file" id="codesFile" accept=".xml,.csv,.tsv,.txt,text/xml,text/csv,text/plain" hidden>
+        <button type="button" id="codesExport" class="tonal-btn">Export CSV</button>
+        <button type="button" id="codesClear" class="danger-btn">Clear list</button>
+      </div>
+      <label class="codes-toggle">
+        <input type="checkbox" id="codesAll">
+        <span>Import every item, not just consults and anaesthesia</span>
+      </label>
+      <textarea id="codesPaste" rows="4" placeholder="…or paste rows here: 17610, 12, Description"></textarea>
+      <button type="button" id="codesParse" class="filled-btn">Parse</button>
+      <div id="codesPreview" class="codes-preview" hidden></div>
+    </div>
+  </div>
+
+  <!-- Crop / rotate step, between capture and OCR -->
+  <div id="editorModal" class="editor-modal" hidden>
+    <p class="editor-hint">Drag the corners to frame the label</p>
+    <div id="editorStage" class="editor-stage">
+      <canvas id="editorCanvas" class="editor-canvas"></canvas>
+      <div id="editorCrop" class="editor-crop">
+        <span class="crop-handle tl"></span>
+        <span class="crop-handle tr"></span>
+        <span class="crop-handle bl"></span>
+        <span class="crop-handle br"></span>
+      </div>
+    </div>
+    <div class="editor-controls">
+      <button type="button" id="editorCancel" class="editor-btn">Cancel</button>
+      <button type="button" id="editorRotate" class="editor-btn">
+        <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path fill="currentColor" d="M15.55 5.55 11 1v3.07C7.06 4.56 4 7.92 4 12s3.05 7.44 7 7.93v-2.02c-2.84-.48-5-2.94-5-5.91s2.16-5.43 5-5.91V10l4.55-4.45zM19.93 11c-.17-1.39-.72-2.73-1.62-3.89l-1.42 1.42c.54.75.88 1.6 1.02 2.47h2.02zM13 17.91v2.02c1.39-.17 2.74-.71 3.9-1.61l-1.44-1.44c-.75.54-1.59.89-2.46 1.03zm3.89-2.42 1.42 1.41c.9-1.16 1.45-2.5 1.62-3.89h-2.02c-.14.87-.48 1.72-1.02 2.48z"/></svg>
+        Rotate
+      </button>
+      <button type="button" id="editorReset" class="editor-btn">Reset</button>
+      <button type="button" id="editorDone" class="editor-btn primary">Use photo</button>
+    </div>
+  </div>
+
+  <div id="toast" class="toast" hidden></div>
+
+  <script src="./vendor/tesseract/tesseract.min.js"></script>
+  <script src="./vendor/jspdf.umd.min.js"></script>
+  <script type="module" src="./js/app.js"></script>
+</body>
+</html>

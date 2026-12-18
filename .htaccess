@@ -1,0 +1,16 @@
+# Apache config for self-hosting BilingAssist as a static app.
+# Drop this in the same folder as index.html. Harmless if your host uses nginx.
+
+<IfModule mod_mime.c>
+  # Some Apache builds don't know this extension and serve it as plain text,
+  # which stops the browser treating the app as installable.
+  AddType application/manifest+json .webmanifest
+</IfModule>
+
+<IfModule mod_headers.c>
+  # The service worker must never be served stale: it is what decides when an
+  # installed copy picks up a new version. Everything else can cache normally.
+  <FilesMatch "sw\.js$">
+    Header set Cache-Control "no-cache, must-revalidate"
+  </FilesMatch>
+</IfModule>
